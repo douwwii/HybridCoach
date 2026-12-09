@@ -10,6 +10,10 @@ Les préparations possèdent des sous-objectifs datés, superposables, affichés
 
 La base Room est migrée de 1 à 2 sans effacer les séances ni les résultats. [Guide détaillé et migration](docs/PLANIFICATION.md).
 
+## Mon coach
+
+Ouvrir **Mon coach** depuis la navigation principale pour poser une question, créer une préparation ou revoir des séances futures. Le calendrier affiche les propositions après acceptation de l’aperçu. Les souvenirs et bilans choisis sont visibles dans **Mémoire**. La planification guidée fonctionne hors ligne. Le dialogue IA utilise une connexion ChatGPT éligible ou une [passerelle configurée pour les API et Claude Console](coach-gateway/README.md).
+
 ## Ouvrir sous Windows 11
 
 1. Installer Android Studio et le SDK Android 35 via **SDK Manager** (Android SDK Platform 35 et Build Tools 35.0.0).
@@ -37,7 +41,7 @@ Sur Linux/macOS :
 ./gradlew assembleDebug testDebugUnitTest lintDebug
 ```
 
-La première compilation nécessite Internet pour télécharger Gradle et les dépendances. L’application, une fois installée, n’a besoin d’aucun accès réseau. Android **8.0 / API 26** minimum. La compilation et les tests automatisés ont été exécutés sur Linux ; l’ouverture dans Android Studio sous Windows n’a pas été exécutée dans cet environnement.
+La première compilation nécessite Internet pour télécharger Gradle et les dépendances. La planification manuelle et le coach guidé restent utilisables hors ligne. Le dialogue avec un fournisseur IA nécessite Internet. Android **8.0 / API 26** minimum. La compilation et les tests automatisés ont été exécutés sur Linux ; l’ouverture dans Android Studio sous Windows n’a pas été exécutée dans cet environnement.
 
 Pour un téléphone : activer le débogage USB, connecter le téléphone, le sélectionner dans Android Studio puis **Run**. Ou transférer l’APK et autoriser son installation depuis l’application qui l’ouvre. Une installation par-dessus une version existante signée avec la même clé conserve la base. La désinstallation efface les données locales ; exporter les préparations avant toute désinstallation. L’APK fourni utilise une signature debug, pas une clé de publication Play Store.
 
@@ -55,7 +59,7 @@ Ils utilisent une base de test distincte pour les vérifications Room. Le test d
 
 ## Parcours conseillé
 
-1. Dans l’icône de réglages, renseigner la VMA, les références d’allure et éventuellement les zones. Les allures se saisissent en **secondes par kilomètre** : 3:30/km = 210. Les zones utilisent une ligne par zone, par exemple `1:120-140` en bpm ou `1:300-360` en secondes/km.
+1. Dans **Profil et réglages**, accessible depuis le menu supérieur sur téléphone et la barre latérale sur grand écran, renseigner la VMA, les références d’allure et éventuellement les zones. Les allures se saisissent en **secondes par kilomètre** : 3:30/km = 210. Les zones utilisent une ligne par zone, par exemple `1:120-140` en bpm ou `1:300-360` en secondes/km.
 2. Dans **Prépas**, créer une préparation, une compétition et sa date. Le chrono cible se saisit en secondes : 34:48 = 2088. L’allure cible est calculée.
 3. Planifier depuis la préparation, le calendrier ou le bouton **+**. Choisir le sport, les étapes de course ou les exercices. Les champs secondaires sont facultatifs.
 4. Pour du fractionné, utiliser **Composer un fractionné** : effort, récupération, répétitions, blocs imbriqués, échauffement et retour au calme. Les étapes se modifient, se dupliquent et se réordonnent ensuite. Les récupérations sont placées uniquement entre les répétitions.
@@ -112,7 +116,7 @@ Cette liste décrit les parcours codés. La couverture de vérification et les l
 - [Architecture, méthodes et migrations](docs/ARCHITECTURE.md).
 - [Format JSON](docs/JSON_FORMAT.md).
 
-Aucun serveur n’est nécessaire. Les fichiers du SDK, de Gradle, les caches, `local.properties` et les appareils de test ne font pas partie des sources à partager.
+Le carnet d’entraînement et le coach guidé fonctionnent sans serveur. Les modes API et Claude Console du dialogue utilisent la passerelle décrite plus haut. Les fichiers du SDK, de Gradle, les caches, `local.properties` et les appareils de test ne font pas partie des sources à partager.
 
 ## Prochains ajouts
 

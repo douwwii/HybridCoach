@@ -41,6 +41,7 @@ fun SessionScreen(
     var duplicate by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     var finish by remember { mutableStateOf(false) }
+    var actionsOpen by remember { mutableStateOf(false) }
     var intervals by rememberSaveable(id) { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val context = LocalContext.current
@@ -65,20 +66,28 @@ fun SessionScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            PageTitle(w.name, "${w.sport.label} · ${dateLabel(w.date)} · ${w.status.label}")
-            if (w.priority.isNotBlank())
-                Text("Priorité : ${w.priority}", style = MaterialTheme.typography.bodySmall)
-            if (w.description.isNotBlank()) Text(w.description)
-            val ids = state.workoutSubGoals.filter { it.workoutId == id }.map { it.subGoalId }
-            state.subGoals
-                .filter { it.id in ids }
-                .forEach { Text("• ${it.name}", color = MaterialTheme.colorScheme.secondary) }
+            PistePanel {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    PisteTile(w.sport.icon, w.sport.ink())
+                    Text("${w.sport.label} · ${dateLabel(w.date)} · ${w.status.label}",
+                        style = MaterialTheme.typography.labelLarge)
+                }
+                PageTitle(w.name)
+                if (w.priority.isNotBlank())
+                    Text("Priorité : ${w.priority}", style = MaterialTheme.typography.bodySmall)
+                if (w.description.isNotBlank()) Text(w.description)
+                val ids = state.workoutSubGoals.filter { it.workoutId == id }.map { it.subGoalId }
+                state.subGoals
+                    .filter { it.id in ids }
+                    .forEach { Text("• ${it.name}", color = MaterialTheme.colorScheme.secondary) }
+            }
         }
         item {
             FlowRow {
                 if (!w.status.isResult && !active && w.status != Status.CANCELLED) {
                     Button(onClick = { vm.action { vm.repo.start(id) } }) {
                         Icon(Icons.Default.PlayArrow, null)
+                        Spacer(Modifier.width(6.dp))
                         Text("Démarrer la séance")
                     }
                     TextButton(onClick = { edit(id) }) { Text("Modifier") }
@@ -96,20 +105,34 @@ fun SessionScreen(
                     ) {
                         Text(if (correcting) "Fin des corrections" else "Corriger les résultats")
                     }
-                TextButton(onClick = { duplicate = true }) { Text("Dupliquer") }
-                TextButton(
-                    onClick = {
-                        vm.action {
-                            vm.repo.saveTemplate(w)
-                            vm.notice("Modèle ajouté à la bibliothèque")
-                        }
+                Box {
+                    OutlinedIconButton(onClick = { actionsOpen = true }, shape = MaterialTheme.shapes.small) {
+                        Icon(Icons.Default.MoreHoriz, "Actions de la séance")
                     }
-                ) {
-                    Text("Enregistrer comme modèle")
+                    DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
+                        DropdownMenuItem(text = { Text("Dupliquer") }, onClick = {
+                            actionsOpen = false
+                            duplicate = true
+                        })
+                        DropdownMenuItem(text = { Text("Enregistrer comme modèle") }, onClick = {
+                            actionsOpen = false
+                            vm.action {
+                                vm.repo.saveTemplate(w)
+                                vm.notice("Modèle ajouté à la bibliothèque")
+                            }
+                        })
+                        if (!active && !w.status.isResult) {
+                            DropdownMenuItem(text = { Text("Déplacer") }, onClick = {
+                                actionsOpen = false
+                                move = true
+                            })
+                        }
+                        DropdownMenuItem(text = { Text("Supprimer", color = MaterialTheme.colorScheme.error) }, onClick = {
+                            actionsOpen = false
+                            delete = true
+                        })
+                    }
                 }
-                if (!active && !w.status.isResult)
-                    TextButton(onClick = { move = true }) { Text("Déplacer") }
-                TextButton(onClick = { delete = true }) { Text("Supprimer") }
             }
         }
         if (active) {
@@ -127,7 +150,7 @@ fun SessionScreen(
                             )
                             Text(
                                 "  ${SportMath.durationLabel(elapsed)}",
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"),
                             )
                         }
                         Text(

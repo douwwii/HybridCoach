@@ -32,10 +32,8 @@ fun ProfileScreen(vm: CoachViewModel, back: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PageTitle(
-            "Vos repères",
-            "Les références sont figées lors de la planification d’une séance.",
-        )
+        PageTitle("Profil sportif", "Les références sont figées lors de la planification d’une séance.")
+        SectionTitle("Apparence")
         Choice(
             "Apparence",
             theme,
@@ -49,6 +47,7 @@ fun ProfileScreen(vm: CoachViewModel, back: () -> Unit) {
             },
             change = { theme = it },
         )
+        SectionTitle("Références de course")
         Field("VMA (km/h)", p.vma, { update(p.copy(vma = it)) }, true)
         Field("FC maximale (bpm)", p.maxHr, { update(p.copy(maxHr = it)) }, true)
         Text(
@@ -60,6 +59,7 @@ fun ProfileScreen(vm: CoachViewModel, back: () -> Unit) {
         Field("Allure seuil (s/km)", p.threshold, { update(p.copy(threshold = it)) }, true)
         Field("Allure semi-marathon (s/km)", p.half, { update(p.copy(half = it)) }, true)
         Field("Allure marathon (s/km)", p.marathon, { update(p.copy(marathon = it)) }, true)
+        SectionTitle("Zones d’entraînement")
         Field("Zones FC · ex. 1:120-140", p.hrZones, { update(p.copy(hrZones = it)) }, lines = 3)
         Field(
             "Zones d’allure (s/km) · ex. 1:300-360",
@@ -80,6 +80,7 @@ fun ProfileScreen(vm: CoachViewModel, back: () -> Unit) {
             onClick = {
                 vm.action {
                     vm.preferences.save(p, theme)
+                    vm.notice("Profil enregistré.")
                     withContext(Dispatchers.Main) { back() }
                 }
             },
@@ -96,6 +97,9 @@ fun ExerciseLibraryScreen(vm: CoachViewModel, state: CoachState) {
     var search by rememberSaveable { mutableStateOf("") }
     var muscle by rememberSaveable { mutableStateOf("Tous") }
     var editing by remember { mutableStateOf<Exercise?>(null) }
+    val filtered = state.exercises.filter {
+        it.name.contains(search, true) && (muscle == "Tous" || it.muscle == muscle)
+    }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
@@ -103,8 +107,8 @@ fun ExerciseLibraryScreen(vm: CoachViewModel, state: CoachState) {
     ) {
         item {
             PageTitle(
-                "Le répertoire",
-                "${state.exercises.size} exercices · vos mouvements, vos repères",
+                "Bibliothèque",
+                "${state.exercises.size} exercices",
             )
             Field("Rechercher un exercice", search, { search = it })
             Choice(
@@ -117,30 +121,33 @@ fun ExerciseLibraryScreen(vm: CoachViewModel, state: CoachState) {
                 Text("Créer un exercice")
             }
         }
-        items(
-            state.exercises.filter {
-                it.name.contains(search, true) && (muscle == "Tous" || it.muscle == muscle)
-            },
-            key = { it.id },
-        ) { e ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(e.name, style = MaterialTheme.typography.titleMedium)
-                    Text("${e.muscle} · ${e.equipment}", color = MaterialTheme.colorScheme.primary)
-                    if (e.secondary.isNotBlank())
-                        Text(
-                            "Secondaires : ${e.secondary}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    Text(e.movement, style = MaterialTheme.typography.bodySmall)
-                    if (e.custom) TextButton(onClick = { editing = e }) { Text("Modifier") }
+        if (filtered.isEmpty()) {
+            item {
+                EmptyState("Aucun exercice trouvé", "Modifiez le nom recherché ou le filtre musculaire.") {
+                    TextButton(onClick = { search = ""; muscle = "Tous" }) { Text("Réinitialiser les filtres") }
                 }
+            }
+        }
+        items(filtered, key = { it.id }) { e ->
+            PistePanel(Modifier.animateItem()) {
+                Text(e.name, style = MaterialTheme.typography.titleMedium)
+                Text("${e.muscle} · ${e.equipment}", color = MaterialTheme.colorScheme.primary)
+                if (e.secondary.isNotBlank())
+                    Text(
+                        "Secondaires : ${e.secondary}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                Text(e.movement, style = MaterialTheme.typography.bodySmall)
+                if (e.custom) TextButton(onClick = { editing = e }) { Text("Modifier") }
             }
         }
     }
     editing?.let { original ->
         CustomExerciseDialog(original, { editing = null }) { e ->
-            vm.action { vm.repo.dao.putExercise(e) }
+            vm.action {
+                vm.repo.dao.putExercise(e)
+                vm.notice("Exercice enregistré.")
+            }
             editing = null
         }
     }

@@ -161,6 +161,12 @@ class Converters {
     @TypeConverter fun status(value: Status): String = value.name
 }
 
+@Entity(tableName = "coachReceipts")
+data class CoachReceipt(@PrimaryKey val id: String, val sessionCount: Int)
+
+@Entity(tableName = "coachUndo")
+data class CoachUndo(@PrimaryKey val id: String, val payload: String)
+
 @Dao
 interface CoachDao {
     @Query("SELECT * FROM exercises ORDER BY name COLLATE NOCASE")
@@ -218,6 +224,39 @@ interface CoachDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun seedExercises(values: List<Exercise>)
 
+    @Query("SELECT * FROM coachReceipts WHERE id=:id")
+    suspend fun coachReceipt(id: String): CoachReceipt?
+
+    @Insert suspend fun insertCoachReceipt(value: CoachReceipt)
+
+    @Insert suspend fun insertCoachUndo(value: CoachUndo)
+
+    @Query("SELECT * FROM coachUndo WHERE payload != '' ORDER BY rowid DESC LIMIT 1")
+    fun latestCoachUndo(): Flow<CoachUndo?>
+
+    @Query("SELECT * FROM coachUndo WHERE id=:id")
+    suspend fun coachUndo(id: String): CoachUndo?
+
+    @Query("UPDATE coachUndo SET payload = '' WHERE id=:id")
+    suspend fun markCoachUndoComplete(id: String)
+
+    @Query("SELECT * FROM goals WHERE id=:id") suspend fun goal(id: String): TrainingGoal?
+
+    @Query("SELECT * FROM preparations WHERE goalId=:goalId")
+    suspend fun preparationsForGoal(goalId: String): List<TrainingPreparation>
+
+    @Query("SELECT * FROM subGoals WHERE preparationId=:id")
+    suspend fun phasesForPreparation(id: String): List<PreparationSubGoal>
+
+    @Query("SELECT * FROM workouts WHERE preparationId=:id")
+    suspend fun workoutsForPreparation(id: String): List<PlannedWorkout>
+
+    @Query("DELETE FROM preparations WHERE id=:id")
+    suspend fun deleteCoachPreparation(id: String)
+
+    @Query("DELETE FROM goals WHERE id=:id")
+    suspend fun deleteCoachGoal(id: String)
+
     @Upsert suspend fun putWorkout(value: PlannedWorkout)
 
     @Upsert suspend fun putWorkouts(values: List<PlannedWorkout>)
@@ -246,8 +285,10 @@ interface CoachDao {
             ResultEntity::class,
             PreparationSubGoal::class,
             WorkoutSubGoal::class,
+            CoachReceipt::class,
+            CoachUndo::class,
         ],
-    version = 2,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -271,5 +312,23 @@ val MIGRATION_1_2 =
             db.execSQL(
                 "CREATE INDEX IF NOT EXISTS index_workoutSubGoals_subGoalId ON workoutSubGoals(subGoalId)"
             )
+        }
+    }
+
+
+val MIGRATION_2_3 =
+    object : androidx.room.migration.Migration(2, 3) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS coachReceipts (id TEXT NOT NULL, sessionCount INTEGER NOT NULL, PRIMARY KEY(id))"
+            )
+        }
+    }
+
+
+val MIGRATION_3_4 =
+    object : androidx.room.migration.Migration(3, 4) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS coachUndo (id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(id))")
         }
     }

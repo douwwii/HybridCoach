@@ -1,6 +1,9 @@
 package fr.hybridcoach.data
 
 import androidx.room.withTransaction
+import fr.hybridcoach.coach.CoachDraft
+import fr.hybridcoach.coach.CoachUndoPayload
+import fr.hybridcoach.coach.calendarSnapshot
 import fr.hybridcoach.domain.*
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -132,6 +135,66 @@ class CoachRepository(val db: CoachDatabase) {
                 }
             } else put(workout)
         }
+
+    internal suspend fun applyCoachDraft(draft: CoachDraft): CoachReceipt = db.withTransaction {
+        dao.coachReceipt(draft.id)?.let {
+            require(dao.coachUndo(draft.id)?.payload != "") { "Cette opération a été annulée. Demandez un nouvel aperçu." }
+            return@withTransaction it
+        }
+        val current = dao.week(draft.start, draft.end)
+        require(calendarSnapshot(current) == draft.calendar) {
+            "Le calendrier a changé. Regénérez l’aperçu avant de l’appliquer."
+        }
+        val changes = draft.sessions + draft.edits
+        require(changes.isNotEmpty() && changes.map { it.id }.distinct().size == changes.size)
+        changes.forEach { session ->
+            require(session.date.asDate() in draft.start.asDate()..draft.end.asDate())
+            validatePlan(parsePlan(session.planJson))
+        }
+        draft.edits.forEach { edited ->
+            val old = current.firstOrNull { it.id == edited.id }
+            require(old != null && old.status in setOf(Status.PLANNED, Status.POSTPONED))
+            require(dao.result(old.id) == null) { "Cette séance possède déjà un résultat." }
+            require(old.preparationId == edited.preparationId && old.seriesId == edited.seriesId)
+        }
+        draft.sessions.forEach { require(dao.workout(it.id) == null) }
+        draft.preparation?.let { savePreparation(it, requireNotNull(draft.goal)) }
+        draft.phases.forEach { saveSubGoal(it) }
+        dao.putWorkouts(changes)
+        draft.sessions.filter { it.preparationId == draft.preparation?.id && it.preparationId != null }.forEach { session ->
+            val ids = draft.phases.filter { session.date in it.start..it.end }.map { it.id }.toSet()
+            setLinks(session, ids)
+        }
+        val undo = CoachUndoPayload(
+            draft.sessions.map { it.id }, current.filter { old -> draft.edits.any { it.id == old.id } },
+            calendarSnapshot(changes), draft.preparation, draft.goal, draft.phases,
+            changes.associate { it.id to dao.subGoalIds(it.id).sorted() },
+        )
+        dao.insertCoachUndo(CoachUndo(draft.id, codec.encodeToString(undo)))
+        CoachReceipt(draft.id, changes.size).also { dao.insertCoachReceipt(it) }
+    }
+
+    internal suspend fun undoCoachDraft(id: String) = db.withTransaction {
+        val record = requireNotNull(dao.coachUndo(id)?.takeIf { it.payload.isNotEmpty() }) { "Cette opération a déjà été annulée." }
+        val undo = codec.decodeFromString<CoachUndoPayload>(record.payload)
+        val affected = undo.created + undo.previous.map { it.id }
+        val current = affected.mapNotNull { dao.workout(it) }
+        val message = "Des séances ou la préparation ont été modifiées. Annulez uniquement les changements souhaités dans le calendrier."
+        require(calendarSnapshot(current) == undo.appliedHash && affected.none { dao.result(it) != null } &&
+            undo.links.all { (workoutId, ids) -> dao.subGoalIds(workoutId).sorted() == ids }) { message }
+        undo.preparation?.let { prep ->
+            val goal = requireNotNull(undo.goal)
+            require(dao.preparation(prep.id) == prep && dao.goal(goal.id) == goal &&
+                dao.preparationsForGoal(goal.id) == listOf(prep) &&
+                dao.phasesForPreparation(prep.id).toSet() == undo.phases.toSet() &&
+                dao.workoutsForPreparation(prep.id).all { it.id in undo.created }) { message }
+        }
+        undo.created.forEach { dao.deleteWorkout(it) }
+        dao.putWorkouts(undo.previous)
+        undo.preparation?.let { dao.deleteCoachPreparation(it.id) }
+        undo.goal?.let { dao.deleteCoachGoal(it.id) }
+        dao.markCoachUndoComplete(id)
+    }
 
     suspend fun savePreparation(p: TrainingPreparation, g: TrainingGoal) =
         db.withTransaction {

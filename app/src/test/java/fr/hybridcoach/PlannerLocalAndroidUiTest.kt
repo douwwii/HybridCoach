@@ -1,6 +1,7 @@
 package fr.hybridcoach
 
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import fr.hybridcoach.data.*
@@ -42,9 +43,6 @@ class PlannerLocalAndroidUiTest {
         compose.onNodeWithContentDescription("Créer une séance").performClick()
         compose.onNodeWithText("Nom de la séance *").performTextInput(name)
         screenshot("editor")
-        compose
-            .onNodeWithTag("workout-editor")
-            .performScrollToNode(hasText("Enregistrer la séance"))
         compose.onNodeWithText("Enregistrer la séance").performClick()
         compose.waitUntil(10000) {
             compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() &&
@@ -131,10 +129,9 @@ class PlannerLocalAndroidUiTest {
         compose.onNode(hasText("Squat") and hasClickAction() and !hasSetTextAction()).performClick()
         compose.onNodeWithText("Charge cible (kg)").performTextInput("20")
         compose.onNodeWithText("Enregistrer").performClick()
-        compose
-            .onNodeWithTag("workout-editor")
-            .performScrollToNode(hasText("Enregistrer la séance"))
-        compose.onNodeWithText("Enregistrer la séance").performClick()
+        compose.onNodeWithText("Charge cible (kg)").assertDoesNotExist()
+        // The popup window may still own touch input in Robolectric during dismissal.
+        compose.onNodeWithText("Enregistrer la séance").performSemanticsAction(SemanticsActions.OnClick)
         val repo = (compose.activity.application as CoachApplication).repository
         compose.waitUntil(10000) {
             runBlocking { repo.dao.workouts().first().any { it.name == workoutName } }

@@ -26,9 +26,6 @@ class PlannerUiTest {
         }
         compose.onNodeWithContentDescription("Créer une séance").performClick()
         compose.onNodeWithText("Nom de la séance *").performTextInput(name)
-        compose
-            .onNodeWithTag("workout-editor")
-            .performScrollToNode(hasText("Enregistrer la séance"))
         compose.onNodeWithText("Enregistrer la séance").performClick()
         compose.waitUntil(10000) {
             compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() &&

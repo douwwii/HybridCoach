@@ -31,7 +31,7 @@ fun ProgressScreen(state: CoachState) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            PageTitle("Voir le chemin parcouru", "Uniquement vos résultats enregistrés.")
+            PageTitle("Progression", "Votre volume et vos performances enregistrées.")
             Choice(
                 "Période",
                 period,
@@ -54,24 +54,28 @@ fun ProgressScreen(state: CoachState) {
                 change = { prep = it },
             )
         }
+        if (filtered.workouts.none { it.status.isResult && it.date.asDate() >= start }) {
+            item {
+                EmptyState("Aucun résultat sur cette période", "Les séances terminées apparaîtront ici après la saisie de vos résultats.")
+            }
+        }
         item {
             SectionTitle("Course à pied")
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "${weeks.sumOf{it.actualKm}.pretty()} km",
-                        style = MaterialTheme.typography.headlineMedium,
-                    )
-                    Text(
-                        "${SportMath.durationLabel(weeks.sumOf{it.runSeconds}.toLong())} de course · ${filtered.workouts.count{it.status.isResult && it.sport in listOf(Sport.RUN,Sport.RACE) && it.date.asDate()>=start}} séances"
-                    )
-                    Text("Volume hebdomadaire · km", style = MaterialTheme.typography.labelLarge)
-                    VolumeChart(weeks.map { it.plannedKm }, weeks.map { it.actualKm })
-                    Text(
-                        "Vert : réalisé · gris : prévu connu",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+            PistePanel {
+                Text(
+                    "${weeks.sumOf{it.actualKm}.pretty()} km",
+                    style = MaterialTheme.typography.displayMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    "${SportMath.durationLabel(weeks.sumOf{it.runSeconds}.toLong())} de course · ${filtered.workouts.count{it.status.isResult && it.sport in listOf(Sport.RUN,Sport.RACE) && it.date.asDate()>=start}} séances"
+                )
+                Text("Volume hebdomadaire · km", style = MaterialTheme.typography.labelLarge)
+                VolumeChart(weeks.map { it.plannedKm }, weeks.map { it.actualKm })
+                Text(
+                    "Réalisé et prévu connu par semaine",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
         item {

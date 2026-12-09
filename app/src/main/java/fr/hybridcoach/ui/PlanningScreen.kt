@@ -115,11 +115,7 @@ fun PlanningScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text(
-                "Organisez vos séances et vos phases de travail.",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
+            PageTitle("Planification", "Séances, phases et sous-objectifs.")
             Choice(
                 "Préparation",
                 prepId,
