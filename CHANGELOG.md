@@ -1,5 +1,12 @@
 # Historique des versions
 
+## 1.8.0
+
+- Nouvelle interface Piste pour le tableau de bord, le plan, la progression et le profil.
+- Transitions animées entre les écrans et ouverture des séances depuis le tableau de bord.
+- Coaching IA intégré au carnet avec suggestions de plan et de séances.
+- Migration du carnet existant vers le nouveau schéma de données.
+
 ## 1.7.1
 
 - Première publication stable distribuée sur GitHub.
