@@ -2,10 +2,13 @@ package fr.hybridcoach.coach
 
 import android.content.Context
 import android.net.Uri
+import java.io.IOException
 import java.math.BigInteger
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.security.KeyFactory
 import java.security.MessageDigest
@@ -14,6 +17,7 @@ import java.security.Signature
 import java.security.spec.RSAPublicKeySpec
 import java.time.Instant
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,6 +26,7 @@ import kotlinx.serialization.json.*
 private const val issuer = "https://auth.openai.com"
 private const val resource = "https://api.openai.com/v1"
 private const val planScope = "chatgpt.tokens.use.direct"
+private const val callbackPath = "/auth/callback"
 private val encoder = Base64.getUrlEncoder().withoutPadding()
 private val decoder = Base64.getUrlDecoder()
 private fun randomProof() = ByteArray(32).also(SecureRandom()::nextBytes).let(encoder::encodeToString)
@@ -52,8 +57,8 @@ internal class ChatGptSignIn(context: Context) {
         val verifier = randomProof()
         ServerSocket().use { listener ->
             listener.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
-            listener.soTimeout = 120_000
-            val callback = "http://127.0.0.1:${listener.localPort}/auth/callback"
+            val origin = "http://127.0.0.1:${listener.localPort}"
+            val callback = origin + callbackPath
             val authorize = Uri.parse("$issuer/api/accounts/authorize").buildUpon()
             mapOf(
                 "client_id" to (storedClient ?: "dynamic_agent_client"), "agent_name_hint" to "HybridCoach",
@@ -63,30 +68,7 @@ internal class ChatGptSignIn(context: Context) {
                 "code_challenge_method" to "S256", "code_challenge" to encoder.encodeToString(hashed(verifier)),
             ).forEach { (key, value) -> authorize.appendQueryParameter(key, value) }
             open(authorize.build())
-            val result = listener.accept().use { socket ->
-                socket.soTimeout = 5_000
-                val stream = socket.getInputStream()
-                val line = buildString {
-                    repeat(8192) {
-                        val ch = stream.read()
-                        if (ch == -1 || ch == 10) return@buildString
-                        if (ch != 13) append(ch.toChar())
-                    }
-                }
-                val path = line.split(' ').takeIf { it.size == 3 && it[0] == "GET" }?.get(1)
-                val parsed = path?.takeIf { it.startsWith("/auth/callback?") }?.let { Uri.parse(callback.substringBefore("/auth/callback") + it) }
-                val valid = parsed?.getQueryParameter("state") == state
-                val content = if (valid) "Retournez dans HybridCoach." else "Retour de connexion invalide."
-                val bytes = content.encodeToByteArray()
-                val response = if (valid) "200 OK" else "400 Bad Request"
-                socket.getOutputStream().apply {
-                    write("HTTP/1.1 $response\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".encodeToByteArray())
-                    write(bytes)
-                    flush()
-                }
-                require(valid) { "Retour ChatGPT invalide." }
-                parsed
-            }
+            val result = waitForCallback(listener, origin, state)
             val code = requireNotNull(result.getQueryParameter("code")) { "Connexion ChatGPT refusée ou annulée." }
             val client = storedClient ?: requireNotNull(result.getQueryParameter("client_id")) { "Inscription ChatGPT indisponible." }
             require(client.startsWith("oaiapp_"))
@@ -105,6 +87,74 @@ internal class ChatGptSignIn(context: Context) {
                 client, identity.string("email") ?: "ChatGPT", requireNotNull(tokens.string("access_token")),
                 tokens.string("refresh_token"), expires(tokens),
             )
+        }
+    }
+
+    private fun waitForCallback(listener: ServerSocket, origin: String, state: String): Uri {
+        val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(2)
+        while (true) {
+            val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+            if (remainingMs <= 0) throw SocketTimeoutException()
+            listener.soTimeout = remainingMs.toInt()
+            val result = listener.accept().use { socket ->
+                // Browsers can open a connection before sending the actual callback.
+                val requestTimeoutMs = minOf(remainingMs, 1_000L)
+                socket.soTimeout = requestTimeoutMs.toInt()
+                val requestDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(requestTimeoutMs)
+                val path = try {
+                    readRequestPath(socket, requestDeadline)
+                } catch (_: IOException) {
+                    return@use null
+                }
+                val callback = path?.takeIf { it.startsWith("$callbackPath?") }
+                    ?.let { Uri.parse(origin + it) }
+                    ?.takeIf { it.getQueryParameter("state") == state }
+                try {
+                    respondToCallback(socket, callback != null)
+                } catch (_: IOException) {
+                    // The browser may close the socket after sending the callback.
+                }
+                callback
+            }
+            if (result != null) return result
+        }
+    }
+
+    private fun readRequestPath(socket: Socket, deadline: Long): String? {
+        val stream = socket.getInputStream().buffered()
+        val line = StringBuilder()
+        var requestLine: String? = null
+        repeat(16_384) {
+            if (System.nanoTime() >= deadline) return null
+            when (val ch = stream.read()) {
+                -1 -> return null
+                '\r'.code -> Unit
+                '\n'.code -> {
+                    val firstLine = requestLine
+                    if (firstLine == null) {
+                        requestLine = line.toString()
+                    } else if (line.isEmpty()) {
+                        return firstLine.split(' ', limit = 3)
+                            .takeIf { it.size == 3 && it[0] == "GET" }?.get(1)
+                    }
+                    line.clear()
+                }
+                else -> line.append(ch.toChar())
+            }
+        }
+        return null
+    }
+
+    private fun respondToCallback(socket: Socket, valid: Boolean) {
+        val status = if (valid) "200 OK" else "400 Bad Request"
+        val content = if (valid) "Retournez dans HybridCoach." else "Retour de connexion invalide."
+        val bytes = content.encodeToByteArray()
+        val headers = "HTTP/1.1 $status\r\nContent-Type: text/plain; charset=utf-8\r\n" +
+            "Cache-Control: no-store\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+        socket.getOutputStream().apply {
+            write(headers.encodeToByteArray())
+            write(bytes)
+            flush()
         }
     }
 
