@@ -2,7 +2,6 @@ package fr.hybridcoach.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -11,7 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -22,117 +23,67 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-val Lime = Color(0xFFB5F36D)
-val Sport.color: Color
-    get() =
-        when (this) {
-            Sport.RUN -> Color(0xFFB5F36D)
-            Sport.STRENGTH -> Color(0xFFBBA6FF)
-            Sport.RACE -> Color(0xFFFFC77A)
-            Sport.REST -> Color(0xFF99AEA4)
-            Sport.OTHER -> Color(0xFF8BDDDD)
-        }
-
-@Composable
-fun HybridTheme(theme: String, content: @Composable () -> Unit) {
-    val dark = if (theme == "system") isSystemInDarkTheme() else theme != "light"
-    val colors =
-        if (dark)
-            darkColorScheme(
-                primary = Lime,
-                primaryContainer = Color(0xFF304723),
-                onPrimaryContainer = Lime,
-                surfaceContainerLowest = Color(0xFF0B110D),
-                surfaceContainerLow = Color(0xFF17211B),
-                surfaceContainer = Color(0xFF1C2820),
-                surfaceContainerHigh = Color(0xFF223027),
-                surfaceContainerHighest = Color(0xFF2A392E),
-                outlineVariant = Color(0xFF3A4B3F),
-                onSurfaceVariant = Color(0xFFB8C8BA),
-                onPrimary = Color(0xFF203212),
-                background = Color(0xFF101713),
-                surface = Color(0xFF17211B),
-                surfaceVariant = Color(0xFF243128),
-                secondary = Color(0xFFBBA6FF),
-            )
-        else
-            lightColorScheme(
-                primary = Color(0xFF426B20),
-                background = Color(0xFFF5F8F2),
-                surface = Color.White,
-                secondary = Color(0xFF675099),
-            )
-    MaterialTheme(colorScheme = colors, typography = Typography(), content = content)
-}
-
 fun dateLabel(date: String) =
     date.asDate().format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRENCH))
 
 @Composable
 fun PageTitle(title: String, subtitle: String? = null) {
-    Column(Modifier.padding(vertical = 12.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+    Column(
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
         subtitle?.let {
-            Text(
-                it,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 6.dp),
-            )
+            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
 fun SectionTitle(title: String, action: (@Composable () -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            title,
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        action?.invoke()
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            action?.invoke()
+        }
+        HorizontalDivider()
     }
 }
 
 @Composable
 fun EmptyState(title: String, body: String, action: (@Composable () -> Unit)? = null) {
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.Default.Spa, null, tint = MaterialTheme.colorScheme.primary)
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            action?.invoke()
+    PistePanel {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PisteTile(Icons.Default.Spa, MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                action?.invoke()
+            }
         }
     }
 }
 
 @Composable
-fun WorkoutCard(w: PlannedWorkout, click: () -> Unit) {
-    Card(
+fun WorkoutCard(w: PlannedWorkout, modifier: Modifier = Modifier, click: () -> Unit) {
+    val details = remember(w.planJson) { workoutPlanSummary(w.planJson) }
+    Surface(
         onClick = click,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 64.dp),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.width(4.dp)
-                    .height(48.dp)
-                    .background(w.sport.color, RoundedCornerShape(4.dp))
-            )
-            Column(
-                Modifier.weight(1f).padding(start = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Text(
-                    "${w.sport.label.uppercase(Locale.FRENCH)} · ${dateLabel(w.date)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+        Row(
+            Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PisteTile(w.sport.icon, w.sport.ink())
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(w.name, style = MaterialTheme.typography.titleMedium)
                 if (w.source == "GARMIN")
                     Text(
@@ -140,15 +91,11 @@ fun WorkoutCard(w: PlannedWorkout, click: () -> Unit) {
                         color = MaterialTheme.colorScheme.secondary,
                         style = MaterialTheme.typography.labelSmall,
                     )
-                val summary = remember(w.planJson) { workoutPlanSummary(w.planJson) }
-                if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall)
-                Text(
-                    w.status.label,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (details.isNotBlank()) {
+                    Text(details, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                }
             }
-            Icon(Icons.Default.ChevronRight, "Ouvrir la séance")
+            Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -173,7 +120,7 @@ fun Field(
             KeyboardOptions(
                 keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text
             ),
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.small,
     )
 }
 
@@ -276,8 +223,9 @@ fun FormDialog(
     ) {
         Surface(
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(.92f),
-            shape = RoundedCornerShape(24.dp),
+            shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 640.dp).padding(20.dp),
@@ -303,11 +251,14 @@ fun FormDialog(
 @Composable
 fun ErrorText(error: String?) {
     error?.let {
-        Text(
-            it,
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ) {
+            Text(it, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
@@ -346,7 +297,7 @@ fun DisclosureHeader(
             Modifier.fillMaxWidth().semantics {
                 stateDescription = if (expanded) "Déplié" else "Replié"
             },
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(

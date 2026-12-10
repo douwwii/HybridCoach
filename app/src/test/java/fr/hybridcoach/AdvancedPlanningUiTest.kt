@@ -63,9 +63,6 @@ class AdvancedPlanningUiTest {
         }
         compose.onNodeWithTag("workout-editor").performScrollToNode(hasText("3 × bloc"))
         screenshot("structured-intervals")
-        compose
-            .onNodeWithTag("workout-editor")
-            .performScrollToNode(hasText("Enregistrer la séance"))
         compose.onNodeWithText("Enregistrer la séance").performClick()
         compose.waitUntil(15000) {
             runBlocking { repo.dao.workouts().first().any { it.name == "Vélo intervalles UI" } }
@@ -151,7 +148,7 @@ class AdvancedPlanningUiTest {
             )
         }
         compose.waitUntil(15000) {
-            compose.onAllNodesWithText("Un jour, un progrès.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Créer une séance").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Calendrier").performClick()
         compose.onNodeWithText("Mode Planification").performClick()

@@ -33,9 +33,10 @@ class BackupUiTest {
         compose.waitUntil(15000) {
             compose.runOnIdle {}
 
-            compose.onAllNodesWithText("Un jour, un progrès.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Créer une séance").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription("Profil sportif").performClick()
+        compose.onNodeWithContentDescription("Plus de destinations").performClick()
+        compose.onNodeWithText("Profil et réglages").performClick()
         compose.onNodeWithText("Sauvegarde et transfert").performClick()
         compose.onNodeWithTag("backup-screen").assertExists()
     }

@@ -68,7 +68,14 @@ fun SessionScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            PageTitle(w.name, "${w.sport.label} · ${dateLabel(w.date)} · ${w.status.label}")
+            PistePanel {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    PisteTile(w.sport.icon, w.sport.ink())
+                    Text("${w.sport.label} · ${dateLabel(w.date)} · ${w.status.label}",
+                        style = MaterialTheme.typography.labelLarge)
+                }
+                PageTitle(w.name)
+            }
             if (garmin != null) {
                 val activity = codec.decodeFromString<GarminActivity>(garmin.payload)
                 Disclosure(
@@ -126,6 +133,7 @@ fun SessionScreen(
                 if (!w.status.isResult && !active && w.status != Status.CANCELLED) {
                     Button(onClick = { vm.action { vm.repo.start(id) } }) {
                         Icon(Icons.Default.PlayArrow, null)
+                        Spacer(Modifier.width(6.dp))
                         Text("Démarrer la séance")
                     }
                     TextButton(onClick = { edit(id) }) { Text("Modifier") }
@@ -176,7 +184,7 @@ fun SessionScreen(
                             )
                             Text(
                                 "  ${SportMath.durationLabel(elapsed)}",
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"),
                             )
                         }
                         Text(

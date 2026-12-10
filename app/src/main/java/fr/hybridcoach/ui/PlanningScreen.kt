@@ -118,6 +118,7 @@ fun PlanningScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
+            PageTitle("Planification", "Séances, phases et sous-objectifs.")
             Choice(
                 "Préparation",
                 prepId,

@@ -335,7 +335,7 @@ class BackupPersistenceTest {
             }
             val migrated =
                 Room.databaseBuilder(context, CoachDatabase::class.java, filename)
-                    .addMigrations(MIGRATION_3_4)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_3_5, MIGRATION_4_5)
                     .build()
             try {
                 val migratedPreferences = AthletePreferences(context, migrated, legacy)

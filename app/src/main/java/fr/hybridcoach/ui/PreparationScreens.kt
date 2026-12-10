@@ -1,5 +1,6 @@
 package fr.hybridcoach.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
@@ -28,12 +29,10 @@ fun PreparationsScreen(vm: CoachViewModel, state: CoachState, open: (String) -> 
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            PageTitle(
-                "Un objectif. Un chemin.",
-                "Rassemblez course et musculation autour de votre prochain défi.",
-            )
+            PageTitle("Préparations", "Vos objectifs et les séances qui y mènent.")
             Button(onClick = { creating = true }) {
                 Icon(Icons.Default.Add, null)
+                Spacer(Modifier.width(6.dp))
                 Text("Créer une préparation")
             }
             CheckLine("Afficher les archives", archived) { archived = it }
@@ -49,7 +48,11 @@ fun PreparationsScreen(vm: CoachViewModel, state: CoachState, open: (String) -> 
         items(preps, key = { it.id }) { p ->
             val goal = state.goals.find { it.id == p.goalId }
             val workouts = state.workouts.filter { it.preparationId == p.id }
-            Card(onClick = { open(p.id) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedCard(
+                onClick = { open(p.id) }, modifier = Modifier.fillMaxWidth().animateItem(),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (p.archived) "ARCHIVÉE" else "PRÉPARATION",
@@ -144,6 +147,7 @@ fun PreparationDialog(
                     vm.action {
                         try {
                             vm.repo.savePreparation(p, goal)
+                            vm.notice("Préparation enregistrée.")
                             withContext(Dispatchers.Main) { dismiss() }
                         } finally {
                             withContext(Dispatchers.Main) { busy = false }
@@ -216,39 +220,36 @@ fun PreparationScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            FilledTonalButton(onClick = { planning(id) }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.EditCalendar, null)
-                Text("Ouvrir la planification avancée")
+            PageTitle(p.name, goal.name)
+            PistePanel(color = MaterialTheme.colorScheme.primaryContainer) {
+                val ink = MaterialTheme.colorScheme.onPrimaryContainer
+                Text(
+                    "${ChronoUnit.DAYS.between(today,goal.raceDate.asDate()).let{if(it>=0)"J − $it" else "Objectif passé · ${-it} jours"}}",
+                    style = MaterialTheme.typography.displayMedium,
+                    color = ink,
+                )
+                Text("Compétition · ${dateLabel(goal.raceDate)}", color = ink)
+                Text(
+                    "${goal.distanceKm?.let{"${it.pretty()} km"}?:"Distance libre"} · ${goal.targetSeconds?.let{SportMath.durationLabel(it.toLong())}?:"Chrono libre"} · ${SportMath.paceLabel(goal.targetSeconds?.let{s->goal.distanceKm?.let{s/it}})}",
+                    color = ink,
+                )
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth(), color = ink, trackColor = ink.copy(alpha = 0.21f),
+                )
+                Text(
+                    "${(progress*100).toInt()} % du temps écoulé · ${current+1} / $count semaines",
+                    color = ink, style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "$done réalisées / partielles · $remaining restantes",
+                    color = ink, style = MaterialTheme.typography.bodyMedium,
+                )
             }
-        }
-        item {
-            PageTitle(p.name)
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "${ChronoUnit.DAYS.between(today,goal.raceDate.asDate()).let{if(it>=0)"J − $it" else "Objectif passé · ${-it} jours"}}",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text("Compétition · ${dateLabel(goal.raceDate)}")
-                    Disclosure("Objectif et progression", "Semaine ${current + 1} / $count") {
-                        Text(
-                            "${goal.distanceKm?.let{"${it.pretty()} km"}?:"Distance libre"} · ${goal.targetSeconds?.let{SportMath.durationLabel(it.toLong())}?:"Chrono libre"} · ${SportMath.paceLabel(goal.targetSeconds?.let{s->goal.distanceKm?.let{s/it}})}"
-                        )
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Text(
-                            "${(progress*100).toInt()} % du temps écoulé · ${current+1} / $count semaines",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    Text(
-                        "$done réalisées / partielles · $remaining restantes",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
+            Button(onClick = { planning(id) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Icon(Icons.Default.EditCalendar, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Ouvrir la planification avancée")
             }
         }
         item {

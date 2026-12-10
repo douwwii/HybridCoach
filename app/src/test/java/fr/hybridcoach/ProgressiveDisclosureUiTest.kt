@@ -29,13 +29,14 @@ class ProgressiveDisclosureUiTest {
             java.util.concurrent.TimeUnit.SECONDS,
         )
         compose.waitUntil(15000) {
-            compose.onAllNodesWithText("Un jour, un progrès.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Créer une séance").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     @Test
     fun profileValuesSurviveClosingSectionsAndSaveNormally() {
-        compose.onNodeWithContentDescription("Profil sportif").performClick()
+        compose.onNodeWithContentDescription("Plus de destinations").performClick()
+        compose.onNodeWithText("Profil et réglages").performClick()
         compose.onNodeWithText("VMA (km/h)").assertDoesNotExist()
         compose.onNodeWithText("Vitesse (km/h)").assertDoesNotExist()
         screenshot("profile-essential")
@@ -74,9 +75,6 @@ class ProgressiveDisclosureUiTest {
         compose.onNodeWithText("Notes personnelles").performClick()
         compose.onNodeWithText("Votre note").performScrollTo().performTextInput("Note à conserver")
         compose.onNodeWithText("Notes personnelles").performScrollTo().performClick()
-        compose
-            .onNodeWithTag("workout-editor")
-            .performScrollToNode(hasText("Enregistrer la séance"))
         compose.onNodeWithText("Enregistrer la séance").performClick()
         compose.waitUntil(15000) {
             compose.runOnIdle {}
@@ -115,7 +113,8 @@ class ProgressiveDisclosureUiTest {
         compose.onNodeWithText("Tout retirer").assertDoesNotExist()
         compose.onNodeWithText("Annuler").performClick()
         compose.onNodeWithContentDescription("Retour").performClick()
-        compose.onNodeWithText("Progrès").performClick()
+        compose.onNodeWithContentDescription("Plus de destinations").performClick()
+        compose.onNodeWithText("Progression").performClick()
         compose.onNodeWithText("Période : Trois mois").assertDoesNotExist()
         compose.onNodeWithText("Filtres").performClick()
         compose.onNodeWithText("Période : Trois mois").assertExists()

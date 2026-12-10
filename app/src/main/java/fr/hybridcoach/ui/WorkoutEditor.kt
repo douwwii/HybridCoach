@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,6 +37,7 @@ fun WorkoutEditor(
     prepParam: String?,
     back: () -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
     val templateMode = templateParam == "edit"
     val original = state.workouts.find { it.id == id }.takeUnless { templateMode }
     val template = state.templates.find { it.id == if (templateMode) id else templateParam }
@@ -95,8 +97,13 @@ fun WorkoutEditor(
     var stepParent by remember { mutableStateOf<String?>(null) }
     var stepNew by remember { mutableStateOf(false) }
     val stableId by rememberSaveable { mutableStateOf(newId()) }
+    fun openExercisePicker() {
+        focusManager.clearFocus()
+        picker = true
+    }
     fun save() {
         if (busy) return
+        focusManager.clearFocus()
         try {
             if (plannedTime.isNotBlank()) LocalTime.parse(plannedTime)
             require(name.isNotBlank()) { "Donnez un nom à la séance." }
@@ -147,6 +154,7 @@ fun WorkoutEditor(
                             future,
                             selectedGoals.split(',').filter { it.isNotBlank() }.toSet(),
                         )
+                    vm.notice(if (templateMode) "Modèle enregistré." else "Séance enregistrée.")
                     withContext(Dispatchers.Main) { back() }
                 } finally {
                     withContext(Dispatchers.Main) { busy = false }
@@ -156,299 +164,313 @@ fun WorkoutEditor(
             error = e.localizedMessage
         }
     }
-    LazyColumn(
-        Modifier.fillMaxSize().imePadding().testTag("workout-editor"),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            PageTitle(
-                if (templateMode) "Composer un modèle"
-                else if (original != null) "Ajuster la séance" else "Une nouvelle séance"
-            )
-            ErrorText(error)
-        }
-        item {
-            Field("Nom de la séance *", name, { name = it })
-            Choice(
-                "Type",
-                sport,
-                Sport.entries,
-                text = { it.label },
-                change = { sportName = it.name },
-            )
-        }
-        if (!templateMode) item { DateField("Date", date) { date = it } }
-        if (sport == Sport.STRENGTH) {
+    Column(Modifier.fillMaxSize().imePadding()) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().testTag("workout-editor"),
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             item {
-                SectionTitle("Exercices ordonnés") {
-                    TextButton(onClick = { picker = true }) {
-                        Icon(Icons.Default.Add, null)
-                        Text("Ajouter")
-                    }
+                PageTitle(
+                    if (templateMode) "Composer un modèle"
+                    else if (original != null) "Modifier la séance" else "Nouvelle séance"
+                )
+            }
+            item {
+                PistePanel {
+                    Field("Nom de la séance *", name, { name = it })
+                    Choice(
+                        "Type",
+                        sport,
+                        Sport.entries,
+                        text = { it.label },
+                        change = { sportName = it.name },
+                    )
                 }
             }
-            if (plan.strength.isEmpty())
+            if (!templateMode) item { DateField("Date", date) { date = it } }
+            if (sport == Sport.STRENGTH) {
                 item {
-                    EmptyState(
-                        "Composez votre séance",
-                        "Choisissez des mouvements dans la bibliothèque.",
-                    ) {
-                        TextButton(onClick = { picker = true }) { Text("Choisir un exercice") }
+                    SectionTitle("Exercices ordonnés") {
+                        TextButton(onClick = ::openExercisePicker) {
+                            Icon(Icons.Default.Add, null)
+                            Text("Ajouter")
+                        }
                     }
                 }
-            itemsIndexed(plan.strength, key = { _, e -> e.id }) { index, e ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (e.group.isNotBlank())
+                if (plan.strength.isEmpty())
+                    item {
+                        EmptyState(
+                            "Composez votre séance",
+                            "Choisissez des mouvements dans la bibliothèque.",
+                        ) {
+                            TextButton(onClick = ::openExercisePicker) { Text("Choisir un exercice") }
+                        }
+                    }
+                itemsIndexed(plan.strength, key = { _, e -> e.id }) { index, e ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (e.group.isNotBlank())
+                                Text(
+                                    "BLOC ${e.group} · ${plan.strength.count{it.group==e.group}} exercices",
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            Text(e.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "BLOC ${e.group} · ${plan.strength.count{it.group==e.group}} exercices",
-                                color = MaterialTheme.colorScheme.secondary,
-                                style = MaterialTheme.typography.labelLarge,
+                                "${e.sets} × ${e.reps} · ${e.load?.let{"$it kg"}?:"Charge libre"} · ${e.restSeconds}s repos"
                             )
-                        Text(e.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "${e.sets} × ${e.reps} · ${e.load?.let{"$it kg"}?:"Charge libre"} · ${e.restSeconds}s repos"
-                        )
-                        if (e.mode != "Standard")
-                            Text(e.mode, style = MaterialTheme.typography.bodySmall)
-                        Row {
-                            IconButton(
-                                onClick = {
-                                    if (index > 0) {
-                                        val list = plan.strength.toMutableList()
-                                        java.util.Collections.swap(list, index, index - 1)
-                                        change(plan.copy(strength = list))
-                                    }
-                                },
-                                enabled = index > 0,
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowUp, "Monter l’exercice")
-                            }
-                            IconButton(
-                                onClick = {
-                                    if (index < plan.strength.lastIndex) {
-                                        val list = plan.strength.toMutableList()
-                                        java.util.Collections.swap(list, index, index + 1)
-                                        change(plan.copy(strength = list))
-                                    }
-                                },
-                                enabled = index < plan.strength.lastIndex,
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowDown, "Descendre l’exercice")
-                            }
-                            TextButton(onClick = { editingStrength = e }) { Text("Détails") }
-                            Spacer(Modifier.weight(1f))
-                            IconButton(
-                                onClick = {
-                                    change(
-                                        plan.copy(
-                                            strength = plan.strength.filterNot { it.id == e.id }
+                            if (e.mode != "Standard")
+                                Text(e.mode, style = MaterialTheme.typography.bodySmall)
+                            Row {
+                                IconButton(
+                                    onClick = {
+                                        if (index > 0) {
+                                            val list = plan.strength.toMutableList()
+                                            java.util.Collections.swap(list, index, index - 1)
+                                            change(plan.copy(strength = list))
+                                        }
+                                    },
+                                    enabled = index > 0,
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowUp, "Monter l’exercice")
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (index < plan.strength.lastIndex) {
+                                            val list = plan.strength.toMutableList()
+                                            java.util.Collections.swap(list, index, index + 1)
+                                            change(plan.copy(strength = list))
+                                        }
+                                    },
+                                    enabled = index < plan.strength.lastIndex,
+                                ) {
+                                    Icon(Icons.Default.KeyboardArrowDown, "Descendre l’exercice")
+                                }
+                                TextButton(onClick = { editingStrength = e }) { Text("Détails") }
+                                Spacer(Modifier.weight(1f))
+                                IconButton(
+                                    onClick = {
+                                        change(
+                                            plan.copy(
+                                                strength = plan.strength.filterNot { it.id == e.id }
+                                            )
                                         )
-                                    )
+                                    }
+                                ) {
+                                    Icon(Icons.Default.DeleteOutline, "Retirer l’exercice")
                                 }
-                            ) {
-                                Icon(Icons.Default.DeleteOutline, "Retirer l’exercice")
                             }
                         }
                     }
                 }
+                item {
+                    Text(
+                        "Pour un biset, superset ou triset, donnez le même nom de bloc aux exercices concernés (ex. A). Les blocs sont regroupés pendant la séance.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
-            item {
-                Text(
-                    "Pour un biset, superset ou triset, donnez le même nom de bloc aux exercices concernés (ex. A). Les blocs sont regroupés pendant la séance.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-        if (sport in listOf(Sport.RUN, Sport.RACE, Sport.OTHER, Sport.STRENGTH)) {
-            item {
-                SectionTitle("Étapes & répétitions") {
-                    TextButton(
-                        onClick = {
-                            stepNew = true
-                            stepParent = null
-                            stepEdit = RunningStep()
+            if (sport in listOf(Sport.RUN, Sport.RACE, Sport.OTHER, Sport.STRENGTH)) {
+                item {
+                    SectionTitle("Étapes & répétitions") {
+                        TextButton(
+                            onClick = {
+                                stepNew = true
+                                stepParent = null
+                                stepEdit = RunningStep()
+                            }
+                        ) {
+                            Icon(Icons.Default.Add, null)
+                            Text("Étape")
                         }
-                    ) {
-                        Icon(Icons.Default.Add, null)
-                        Text("Étape")
                     }
                 }
-            }
-            item {
-                FilledTonalButton(onClick = { quickBlock = true }) {
-                    Icon(Icons.Default.Repeat, null)
-                    Text("Composer un fractionné")
-                }
-            }
-            if (plan.running.isEmpty())
                 item {
-                    Text(
-                        "Ajoutez une étape ou un fractionné.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    FilledTonalButton(onClick = { quickBlock = true }) {
+                        Icon(Icons.Default.Repeat, null)
+                        Text("Composer un fractionné")
+                    }
                 }
-            item {
-                RunningTree(
-                    plan.running,
-                    onEdit = {
-                        stepNew = false
-                        stepParent = null
-                        stepEdit = it
-                    },
-                    onAdd = { parent ->
-                        stepNew = true
-                        stepParent = parent
-                        stepEdit = RunningStep()
-                    },
-                    onDelete = { key ->
-                        change(plan.copy(running = removeStep(plan.running, key)))
-                    },
-                    onDuplicate = { key ->
-                        change(plan.copy(running = duplicateStep(plan.running, key)))
-                    },
-                    onMove = { key, delta ->
-                        change(plan.copy(running = moveStep(plan.running, key, delta)))
-                    },
-                )
-            }
-            if (plan.running.isNotEmpty())
-                item {
-                    val snapshot = plan.running.map { SportMath.snapshot(it, profile) }
-                    Text(
-                        "Volume connu : ${(SportMath.plannedMeters(snapshot)/1000).pretty()} km · ${SportMath.durationLabel(SportMath.plannedSeconds(snapshot).toLong())}",
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-        }
-        if (!templateMode) {
-            item {
-                Disclosure(
-                    "Organisation de la séance",
-                    listOfNotNull(
-                            plannedTime.takeIf { it.isNotBlank() },
-                            state.preparations.find { it.id == prep }?.name,
-                        )
-                        .joinToString(" · ")
-                        .ifBlank { "Heure, préparation et sous-objectifs" },
-                ) {
-                    Field("Heure prévue (HH:mm, facultatif)", plannedTime, { plannedTime = it })
-                    Choice(
-                        "Préparation",
-                        prep,
-                        listOf("") + state.preparations.map { it.id },
-                        text = { key ->
-                            state.preparations.find { it.id == key }?.name ?: "Aucune"
-                        },
-                        change = {
-                            prep = it
-                            selectedGoals = ""
-                        },
-                    )
-                    if (prep.isNotBlank()) {
+                if (plan.running.isEmpty())
+                    item {
                         Text(
-                            "Sous-objectifs · sélection multiple",
-                            style = MaterialTheme.typography.labelLarge,
+                            "Ajoutez une étape ou un fractionné.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        state.subGoals
-                            .filter { it.preparationId == prep }
-                            .forEach { goal ->
-                                CheckLine(
-                                    "${goal.name} · ${dateLabel(goal.start)} → ${dateLabel(goal.end)}",
-                                    goal.id in selectedGoals.split(','),
-                                ) { checked ->
-                                    val ids =
-                                        selectedGoals.split(',').filter { it.isNotBlank() }.toSet()
-                                    selectedGoals =
-                                        (if (checked) ids + goal.id else ids - goal.id)
-                                            .joinToString(",")
-                                }
-                            }
                     }
-                    Choice(
-                        "Priorité",
-                        priority,
-                        listOf("", "Haute", "Normale", "Basse"),
-                        text = { it.ifBlank { "Non définie" } },
-                        change = { priority = it },
+                item {
+                    RunningTree(
+                        plan.running,
+                        onEdit = {
+                            stepNew = false
+                            stepParent = null
+                            stepEdit = it
+                        },
+                        onAdd = { parent ->
+                            stepNew = true
+                            stepParent = parent
+                            stepEdit = RunningStep()
+                        },
+                        onDelete = { key ->
+                            change(plan.copy(running = removeStep(plan.running, key)))
+                        },
+                        onDuplicate = { key ->
+                            change(plan.copy(running = duplicateStep(plan.running, key)))
+                        },
+                        onMove = { key, delta ->
+                            change(plan.copy(running = moveStep(plan.running, key, delta)))
+                        },
                     )
                 }
+                if (plan.running.isNotEmpty())
+                    item {
+                        val snapshot = plan.running.map { SportMath.snapshot(it, profile) }
+                        Text(
+                            "Volume connu : ${(SportMath.plannedMeters(snapshot)/1000).pretty()} km · ${SportMath.durationLabel(SportMath.plannedSeconds(snapshot).toLong())}",
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
             }
-        }
-        item {
-            Disclosure(
-                "Description de la séance",
-                description.takeIf { it.isNotBlank() }?.take(70),
-            ) {
-                Field("Description", description, { description = it }, lines = 2)
-            }
-        }
-        if (!templateMode) {
-            item {
-                Disclosure("Notes personnelles", notes.takeIf { it.isNotBlank() }?.take(70)) {
-                    Field("Votre note", notes, { notes = it }, lines = 2)
-                }
-            }
-            if (original == null || original.seriesId != null)
+            if (!templateMode) {
                 item {
                     Disclosure(
-                        "Répétition et occurrences",
-                        if (recurrence) "Récurrence activée" else "Séance unique",
+                        "Organisation de la séance",
+                        listOfNotNull(
+                                plannedTime.takeIf { it.isNotBlank() },
+                                state.preparations.find { it.id == prep }?.name,
+                            )
+                            .joinToString(" · ")
+                            .ifBlank { "Heure, préparation et sous-objectifs" },
                     ) {
-                        if (original == null) {
-                            CheckLine("Récurrence hebdomadaire", recurrence) { recurrence = it }
-                            if (recurrence) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    DateField("Jusqu’au", end) { end = it }
-                                    FlowRow {
-                                        DayOfWeek.entries.forEach { day ->
-                                            FilterChip(
-                                                selected = day in days,
-                                                onClick = {
-                                                    daysRaw =
-                                                        (if (day in days) days - day
-                                                            else days + day)
-                                                            .joinToString(",") { it.name }
-                                                },
-                                                label = {
-                                                    Text(
-                                                        day.getDisplayName(
-                                                            TextStyle.SHORT,
-                                                            Locale.FRENCH,
+                        Field("Heure prévue (HH:mm, facultatif)", plannedTime, { plannedTime = it })
+                        Choice(
+                            "Préparation",
+                            prep,
+                            listOf("") + state.preparations.map { it.id },
+                            text = { key ->
+                                state.preparations.find { it.id == key }?.name ?: "Aucune"
+                            },
+                            change = {
+                                prep = it
+                                selectedGoals = ""
+                            },
+                        )
+                        if (prep.isNotBlank()) {
+                            Text(
+                                "Sous-objectifs · sélection multiple",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            state.subGoals
+                                .filter { it.preparationId == prep }
+                                .forEach { goal ->
+                                    CheckLine(
+                                        "${goal.name} · ${dateLabel(goal.start)} → ${dateLabel(goal.end)}",
+                                        goal.id in selectedGoals.split(','),
+                                    ) { checked ->
+                                        val ids =
+                                            selectedGoals.split(',').filter { it.isNotBlank() }.toSet()
+                                        selectedGoals =
+                                            (if (checked) ids + goal.id else ids - goal.id)
+                                                .joinToString(",")
+                                    }
+                                }
+                        }
+                        Choice(
+                            "Priorité",
+                            priority,
+                            listOf("", "Haute", "Normale", "Basse"),
+                            text = { it.ifBlank { "Non définie" } },
+                            change = { priority = it },
+                        )
+                    }
+                }
+            }
+            item {
+                Disclosure(
+                    "Description de la séance",
+                    description.takeIf { it.isNotBlank() }?.take(70),
+                ) {
+                    Field("Description", description, { description = it }, lines = 2)
+                }
+            }
+            if (!templateMode) {
+                item {
+                    Disclosure("Notes personnelles", notes.takeIf { it.isNotBlank() }?.take(70)) {
+                        Field("Votre note", notes, { notes = it }, lines = 2)
+                    }
+                }
+                if (original == null || original.seriesId != null)
+                    item {
+                        Disclosure(
+                            "Répétition et occurrences",
+                            if (recurrence) "Récurrence activée" else "Séance unique",
+                        ) {
+                            if (original == null) {
+                                CheckLine("Récurrence hebdomadaire", recurrence) { recurrence = it }
+                                if (recurrence) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        DateField("Jusqu’au", end) { end = it }
+                                        FlowRow {
+                                            DayOfWeek.entries.forEach { day ->
+                                                FilterChip(
+                                                    selected = day in days,
+                                                    onClick = {
+                                                        daysRaw =
+                                                            (if (day in days) days - day
+                                                                else days + day)
+                                                                .joinToString(",") { it.name }
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            day.getDisplayName(
+                                                                TextStyle.SHORT,
+                                                                Locale.FRENCH,
+                                                            )
                                                         )
-                                                    )
-                                                },
-                                                modifier = Modifier.padding(end = 4.dp),
-                                            )
+                                                    },
+                                                    modifier = Modifier.padding(end = 4.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
-                        if (original?.seriesId != null) {
-                            CheckLine("Appliquer aux occurrences futures non commencées", future) {
-                                future = it
+                            if (original?.seriesId != null) {
+                                CheckLine("Appliquer aux occurrences futures non commencées", future) {
+                                    future = it
+                                }
+                                Text(
+                                    "Le décalage de date s’applique aussi aux occurrences futures.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
                             }
-                            Text(
-                                "Le décalage de date s’applique aussi aux occurrences futures.",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
                         }
                     }
-                }
-        }
-        item {
-            Button(onClick = { save() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    if (busy) "Enregistrement…"
-                    else if (templateMode) "Enregistrer le modèle" else "Enregistrer la séance"
-                )
             }
-            Spacer(Modifier.height(24.dp))
+        }
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column {
+                HorizontalDivider()
+                if (error != null) Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) { ErrorText(error) }
+                Button(
+                    onClick = { save() }, enabled = !busy,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 7.dp).fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        if (busy) "Enregistrement…"
+                        else if (templateMode) "Enregistrer le modèle" else "Enregistrer la séance"
+                    )
+                }
+            }
         }
     }
     if (quickBlock)

@@ -18,7 +18,8 @@ Le carnet reste local et la sauvegarde JSON permet son transfert vers un autre t
 - Réajustement rapide, sous-objectifs datés et répétitions imbriquées.
 - Course à pied, musculation, autres sports, résultats et statistiques.
 - Import Garmin facultatif par clé personnelle, sans serveur.
-- Interface française avec détails et réglages dépliants.
+- Interface Piste, navigation animée et adaptée à la largeur, détails et réglages dépliants.
+- Coach guidé hors ligne et dialogue IA facultatif, décrit dans le [guide du coach](docs/AGENT_IA.md).
 
 Guides : [Planification](docs/PLANIFICATION.md) · [Interface](docs/INTERFACE.md) · [Garmin](docs/GARMIN.md).
 

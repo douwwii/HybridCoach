@@ -90,6 +90,8 @@ class BackupService(
                 writeRecovery(BackupCodec.encode(capture()))
                 dao.clearGarminActivities()
                 dao.clearGarminSync()
+                dao.clearCoachUndo()
+                dao.clearCoachReceipts()
                 dao.clearResults()
                 dao.clearAllLinks()
                 dao.clearWorkouts()

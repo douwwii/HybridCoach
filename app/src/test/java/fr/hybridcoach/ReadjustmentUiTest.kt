@@ -30,7 +30,7 @@ class ReadjustmentUiTest {
     @Before
     fun setup() {
         compose.waitUntil(15000) {
-            compose.onAllNodesWithText("Un jour, un progrès.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Créer une séance").fetchSemanticsNodes().isNotEmpty()
         }
         runBlocking {
             repo.savePreparation(

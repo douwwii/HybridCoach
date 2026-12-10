@@ -25,9 +25,10 @@ class GarminUiTest {
     @Test
     fun directConnectionScreenOffersPersonalKeyWithoutServerOrPassword() {
         compose.waitUntil(15000) {
-            compose.onAllNodesWithText("Un jour, un progrès.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Créer une séance").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription("Profil sportif").performClick()
+        compose.onNodeWithContentDescription("Plus de destinations").performClick()
+        compose.onNodeWithText("Profil et réglages").performClick()
         compose.onNodeWithText("Garmin Connect").performClick()
         compose
             .onNodeWithTag("garmin-screen")
@@ -125,9 +126,10 @@ class GarminUiTest {
                 )
         }
         compose.waitUntil(15000) {
-            compose.onAllNodesWithText("Un jour, un progrès.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Créer une séance").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription("Profil sportif").performClick()
+        compose.onNodeWithContentDescription("Plus de destinations").performClick()
+        compose.onNodeWithText("Profil et réglages").performClick()
         compose.onNodeWithText("Garmin Connect").performClick()
         compose
             .onNodeWithTag("garmin-screen")

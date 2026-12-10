@@ -1,6 +1,8 @@
 package fr.hybridcoach.data
 
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import fr.hybridcoach.domain.*
 import fr.hybridcoach.garmin.*
 import kotlinx.coroutines.flow.Flow
@@ -162,7 +164,7 @@ data class AthleteSettingsEntity(
     val theme: String,
 )
 
-const val DATABASE_VERSION = 4
+const val DATABASE_VERSION = 5
 
 class Converters {
     @TypeConverter fun sport(value: String): Sport = Sport.valueOf(value)
@@ -173,6 +175,12 @@ class Converters {
 
     @TypeConverter fun status(value: Status): String = value.name
 }
+
+@Entity(tableName = "coachReceipts")
+data class CoachReceipt(@PrimaryKey val id: String, val sessionCount: Int)
+
+@Entity(tableName = "coachUndo")
+data class CoachUndo(@PrimaryKey val id: String, val payload: String)
 
 @Dao
 interface CoachDao {
@@ -311,6 +319,43 @@ interface CoachDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun seedExercises(values: List<Exercise>)
 
+    @Query("DELETE FROM coachReceipts") suspend fun clearCoachReceipts()
+
+    @Query("DELETE FROM coachUndo") suspend fun clearCoachUndo()
+
+    @Query("SELECT * FROM coachReceipts WHERE id=:id")
+    suspend fun coachReceipt(id: String): CoachReceipt?
+
+    @Insert suspend fun insertCoachReceipt(value: CoachReceipt)
+
+    @Insert suspend fun insertCoachUndo(value: CoachUndo)
+
+    @Query("SELECT * FROM coachUndo WHERE payload != '' ORDER BY rowid DESC LIMIT 1")
+    fun latestCoachUndo(): Flow<CoachUndo?>
+
+    @Query("SELECT * FROM coachUndo WHERE id=:id")
+    suspend fun coachUndo(id: String): CoachUndo?
+
+    @Query("UPDATE coachUndo SET payload = '' WHERE id=:id")
+    suspend fun markCoachUndoComplete(id: String)
+
+    @Query("SELECT * FROM goals WHERE id=:id") suspend fun goal(id: String): TrainingGoal?
+
+    @Query("SELECT * FROM preparations WHERE goalId=:goalId")
+    suspend fun preparationsForGoal(goalId: String): List<TrainingPreparation>
+
+    @Query("SELECT * FROM subGoals WHERE preparationId=:id")
+    suspend fun phasesForPreparation(id: String): List<PreparationSubGoal>
+
+    @Query("SELECT * FROM workouts WHERE preparationId=:id")
+    suspend fun workoutsForPreparation(id: String): List<PlannedWorkout>
+
+    @Query("DELETE FROM preparations WHERE id=:id")
+    suspend fun deleteCoachPreparation(id: String)
+
+    @Query("DELETE FROM goals WHERE id=:id")
+    suspend fun deleteCoachGoal(id: String)
+
     @Upsert suspend fun putWorkout(value: PlannedWorkout)
 
     @Upsert suspend fun putWorkouts(values: List<PlannedWorkout>)
@@ -342,6 +387,8 @@ interface CoachDao {
             GarminActivityEntity::class,
             GarminSyncEntity::class,
             AthleteSettingsEntity::class,
+            CoachReceipt::class,
+            CoachUndo::class,
         ],
     version = DATABASE_VERSION,
     exportSchema = true,
@@ -370,36 +417,64 @@ val MIGRATION_1_2 =
         }
     }
 
-val MIGRATION_2_3 =
-    object : androidx.room.migration.Migration(2, 3) {
-        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-            db.execSQL("ALTER TABLE workouts ADD COLUMN plannedDate TEXT")
-            db.execSQL("ALTER TABLE workouts ADD COLUMN plannedTime TEXT")
-            db.execSQL("ALTER TABLE workouts ADD COLUMN source TEXT NOT NULL DEFAULT 'MANUAL'")
-            db.execSQL(
-                "CREATE TABLE IF NOT EXISTS garminActivities (`key` TEXT NOT NULL, accountId TEXT NOT NULL, remoteId TEXT NOT NULL, payload TEXT NOT NULL, fingerprint TEXT NOT NULL, workoutId TEXT, resolution TEXT NOT NULL, originalWorkout TEXT, originalResult TEXT, deleted INTEGER NOT NULL, PRIMARY KEY(`key`), FOREIGN KEY(workoutId) REFERENCES workouts(id) ON UPDATE NO ACTION ON DELETE SET NULL)"
-            )
-            db.execSQL(
-                "CREATE UNIQUE INDEX IF NOT EXISTS index_garminActivities_workoutId ON garminActivities(workoutId)"
-            )
-            db.execSQL(
-                "CREATE INDEX IF NOT EXISTS index_garminActivities_accountId ON garminActivities(accountId)"
-            )
-            db.execSQL(
-                "CREATE UNIQUE INDEX IF NOT EXISTS index_garminActivities_remoteId ON garminActivities(remoteId)"
-            )
-            db.execSQL(
-                "CREATE TABLE IF NOT EXISTS garminSync (accountId TEXT NOT NULL, revision INTEGER NOT NULL, syncedAt INTEGER NOT NULL, PRIMARY KEY(accountId))"
-            )
-        }
-    }
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) = ensureGarminSchema(db, emptySet())
+}
+
+private fun ensureGarminSchema(db: SupportSQLiteDatabase, existingColumns: Set<String>) {
+    if ("plannedDate" !in existingColumns) db.execSQL("ALTER TABLE workouts ADD COLUMN plannedDate TEXT")
+    if ("plannedTime" !in existingColumns) db.execSQL("ALTER TABLE workouts ADD COLUMN plannedTime TEXT")
+    if ("source" !in existingColumns) db.execSQL("ALTER TABLE workouts ADD COLUMN source TEXT NOT NULL DEFAULT 'MANUAL'")
+    db.execSQL(
+        "CREATE TABLE IF NOT EXISTS garminActivities (`key` TEXT NOT NULL, accountId TEXT NOT NULL, remoteId TEXT NOT NULL, payload TEXT NOT NULL, fingerprint TEXT NOT NULL, workoutId TEXT, resolution TEXT NOT NULL, originalWorkout TEXT, originalResult TEXT, deleted INTEGER NOT NULL, PRIMARY KEY(`key`), FOREIGN KEY(workoutId) REFERENCES workouts(id) ON UPDATE NO ACTION ON DELETE SET NULL)"
+    )
+    db.execSQL(
+        "CREATE UNIQUE INDEX IF NOT EXISTS index_garminActivities_workoutId ON garminActivities(workoutId)"
+    )
+    db.execSQL(
+        "CREATE INDEX IF NOT EXISTS index_garminActivities_accountId ON garminActivities(accountId)"
+    )
+    db.execSQL(
+        "CREATE UNIQUE INDEX IF NOT EXISTS index_garminActivities_remoteId ON garminActivities(remoteId)"
+    )
+    db.execSQL(
+        "CREATE TABLE IF NOT EXISTS garminSync (accountId TEXT NOT NULL, revision INTEGER NOT NULL, syncedAt INTEGER NOT NULL, PRIMARY KEY(accountId))"
+    )
+}
 
 /** Preferences join Room so restoring the complete carnet and profile is one atomic transaction. */
-val MIGRATION_3_4 =
-    object : androidx.room.migration.Migration(3, 4) {
-        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-            db.execSQL(
-                "CREATE TABLE IF NOT EXISTS athleteSettings (id INTEGER NOT NULL, profileJson TEXT NOT NULL, theme TEXT NOT NULL, PRIMARY KEY(id))"
-            )
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) = ensureAthleteSettings(db)
+}
+
+private fun ensureAthleteSettings(db: SupportSQLiteDatabase) {
+    db.execSQL(
+        "CREATE TABLE IF NOT EXISTS athleteSettings (id INTEGER NOT NULL, profileJson TEXT NOT NULL, theme TEXT NOT NULL, PRIMARY KEY(id))"
+    )
+}
+
+// Version 3/4 existed in both branches. A direct migration keeps the data from either lineage.
+val MIGRATION_3_5 = object : Migration(3, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) = mergeBranchSchemas(db)
+}
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) = mergeBranchSchemas(db)
+}
+
+private fun mergeBranchSchemas(db: SupportSQLiteDatabase) {
+    val columns = db.query("PRAGMA table_info(workouts)").use { cursor ->
+        val name = cursor.getColumnIndexOrThrow("name")
+        buildSet {
+            while (cursor.moveToNext()) add(cursor.getString(name))
         }
     }
+    ensureGarminSchema(db, columns)
+    ensureAthleteSettings(db)
+    db.execSQL(
+        "CREATE TABLE IF NOT EXISTS coachReceipts (id TEXT NOT NULL, sessionCount INTEGER NOT NULL, PRIMARY KEY(id))"
+    )
+    db.execSQL(
+        "CREATE TABLE IF NOT EXISTS coachUndo (id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(id))"
+    )
+}

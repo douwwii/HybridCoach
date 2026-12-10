@@ -1,6 +1,7 @@
 package fr.hybridcoach
 
 import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import fr.hybridcoach.data.*
@@ -50,9 +51,6 @@ class PlannerLocalAndroidUiTest {
         compose.onNodeWithContentDescription("Créer une séance").performClick()
         compose.onNodeWithText("Nom de la séance *").performTextInput(name)
         screenshot("editor")
-        compose
-            .onNodeWithTag("workout-editor")
-            .performScrollToNode(hasText("Enregistrer la séance"))
         compose.onNodeWithText("Enregistrer la séance").performClick()
         compose.waitUntil(10000) {
             compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() &&
@@ -101,7 +99,7 @@ class PlannerLocalAndroidUiTest {
         val prepName = "Préparation test UI"
         val workoutName = "Force test UI"
         compose.waitUntil(15000) {
-            compose.onAllNodesWithText("Un jour, un progrès.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Créer une séance").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Prépas").performClick()
         compose.onNodeWithText("Créer une préparation").performClick()
@@ -139,10 +137,9 @@ class PlannerLocalAndroidUiTest {
         compose.onNode(hasText("Squat") and hasClickAction() and !hasSetTextAction()).performClick()
         compose.onNodeWithText("Charge cible (kg)").performTextInput("20")
         compose.onNodeWithText("Enregistrer").performClick()
-        compose
-            .onNodeWithTag("workout-editor")
-            .performScrollToNode(hasText("Enregistrer la séance"))
-        compose.onNodeWithText("Enregistrer la séance").performClick()
+        compose.onNodeWithText("Charge cible (kg)").assertDoesNotExist()
+        // The popup window may still own touch input in Robolectric during dismissal.
+        compose.onNodeWithText("Enregistrer la séance").performSemanticsAction(SemanticsActions.OnClick)
         val repo = (compose.activity.application as CoachApplication).repository
         compose.waitUntil(10000) {
             runBlocking { repo.dao.workouts().first().any { it.name == workoutName } }
@@ -166,7 +163,15 @@ class PlannerLocalAndroidUiTest {
             .performScrollToNode(hasTestTag("set-${exercise.id}-0-reps"))
         compose.onNodeWithTag("set-${exercise.id}-0-reps").performTextInput("8")
         compose.onNodeWithTag("set-${exercise.id}-0-load").performTextReplacement("22")
-        compose.onNodeWithTag("set-${exercise.id}-0-check").performClick()
+        compose.waitUntil(10000) {
+            runBlocking {
+                parseResult(repo.dao.result(workout.id)?.payload).sets.any { set ->
+                    set.exerciseInstanceId == exercise.id && set.index == 0 &&
+                        set.load == "22" && set.reps == "8"
+                }
+            }
+        }
+        compose.onNodeWithTag("set-${exercise.id}-0-check").performScrollTo().performClick()
         compose.waitUntil(10000) {
             runBlocking {
                 repo.dao.results().first().any {

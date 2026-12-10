@@ -61,7 +61,7 @@ class UpdatesUiTest {
             java.util.concurrent.TimeUnit.SECONDS,
         )
         compose.waitUntil(15000) {
-            compose.onAllNodesWithText("Un jour, un progrès.").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Créer une séance").fetchSemanticsNodes().isNotEmpty()
         }
         Shadows.shadowOf(compose.activity.packageManager).setCanRequestPackageInstalls(false)
         val context = compose.activity.application
@@ -152,7 +152,8 @@ class UpdatesUiTest {
 
     @Test
     fun profileOpensTheUpdateScreenWithoutStartingANetworkRequest() {
-        compose.onNodeWithContentDescription("Profil sportif").performClick()
+        compose.onNodeWithContentDescription("Plus de destinations").performClick()
+        compose.onNodeWithText("Profil et réglages").performClick()
         compose.onNodeWithText("À propos et mises à jour").performClick()
         compose.onNodeWithTag("updates-screen").assertExists()
         compose.onNodeWithText("Vérifiez les versions publiées sur GitHub.").assertExists()
