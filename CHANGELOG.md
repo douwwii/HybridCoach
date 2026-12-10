@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.8.1
+
+- Correction d’un blocage possible après l’autorisation du compte ChatGPT dans le navigateur.
+
 ## 1.8.0
 
 - Nouvelle interface Piste pour le tableau de bord, le plan, la progression et le profil.
