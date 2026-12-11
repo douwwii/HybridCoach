@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.8.2
+
+- Correction de la connexion à ChatGPT sur les téléphones qui limitent l’accès réseau en arrière-plan.
+
 ## 1.8.1
 
 - Correction d’un blocage possible après l’autorisation du compte ChatGPT dans le navigateur.

@@ -2,6 +2,8 @@ package fr.hybridcoach.coach
 
 import android.content.Context
 import android.net.Uri
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.withResumed
 import java.io.IOException
 import java.math.BigInteger
 import java.net.InetAddress
@@ -21,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
 private const val issuer = "https://auth.openai.com"
@@ -55,7 +58,7 @@ internal class ChatGptSignIn(context: Context) {
         val state = randomProof()
         val nonce = randomProof()
         val verifier = randomProof()
-        ServerSocket().use { listener ->
+        val (callback, result) = ServerSocket().use { listener ->
             listener.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
             val origin = "http://127.0.0.1:${listener.localPort}"
             val callback = origin + callbackPath
@@ -68,26 +71,31 @@ internal class ChatGptSignIn(context: Context) {
                 "code_challenge_method" to "S256", "code_challenge" to encoder.encodeToString(hashed(verifier)),
             ).forEach { (key, value) -> authorize.appendQueryParameter(key, value) }
             open(authorize.build())
-            val result = waitForCallback(listener, origin, state)
-            val code = requireNotNull(result.getQueryParameter("code")) { "Connexion ChatGPT refusée ou annulée." }
-            val client = storedClient ?: requireNotNull(result.getQueryParameter("client_id")) { "Inscription ChatGPT indisponible." }
-            require(client.startsWith("oaiapp_"))
-            val tokens = exchange(
-                "grant_type" to "authorization_code", "client_id" to client, "code" to code,
-                "code_verifier" to verifier, "redirect_uri" to callback, "resource" to resource,
-            )
-            val identity = verifyIdentity(requireNotNull(tokens.string("id_token")), client, nonce)
-            val subject = requireNotNull(identity.string("sub"))
-            require(registrations.getString("subject", subject) == subject) {
-                "Ce compte diffère du compte enregistré. Oubliez la connexion avant de changer de compte."
-            }
-            require(planScope in tokens.string("scope").orEmpty().split(' ')) { "L’utilisation du forfait ChatGPT n’a pas été autorisée." }
-            registrations.edit().putString("client", client).putString("subject", subject).apply()
-            ChatGptAccount(
-                client, identity.string("email") ?: "ChatGPT", requireNotNull(tokens.string("access_token")),
-                tokens.string("refresh_token"), expires(tokens),
-            )
+            callback to waitForCallback(listener, origin, state)
         }
+        val code = requireNotNull(result.getQueryParameter("code")) { "Connexion ChatGPT refusée ou annulée." }
+        val client = storedClient ?: requireNotNull(result.getQueryParameter("client_id")) { "Inscription ChatGPT indisponible." }
+        require(client.startsWith("oaiapp_"))
+        // Some devices restrict network access while the browser is in the foreground.
+        val resumed = withTimeoutOrNull(120_000L) {
+            ProcessLifecycleOwner.get().lifecycle.withResumed {}
+        }
+        checkNotNull(resumed) { "Revenez dans HybridCoach pour terminer la connexion." }
+        val tokens = exchange(
+            "grant_type" to "authorization_code", "client_id" to client, "code" to code,
+            "code_verifier" to verifier, "redirect_uri" to callback, "resource" to resource,
+        )
+        val identity = verifyIdentity(requireNotNull(tokens.string("id_token")), client, nonce)
+        val subject = requireNotNull(identity.string("sub"))
+        require(registrations.getString("subject", subject) == subject) {
+            "Ce compte diffère du compte enregistré. Oubliez la connexion avant de changer de compte."
+        }
+        require(planScope in tokens.string("scope").orEmpty().split(' ')) { "L’utilisation du forfait ChatGPT n’a pas été autorisée." }
+        registrations.edit().putString("client", client).putString("subject", subject).apply()
+        ChatGptAccount(
+            client, identity.string("email") ?: "ChatGPT", requireNotNull(tokens.string("access_token")),
+            tokens.string("refresh_token"), expires(tokens),
+        )
     }
 
     private fun waitForCallback(listener: ServerSocket, origin: String, state: String): Uri {

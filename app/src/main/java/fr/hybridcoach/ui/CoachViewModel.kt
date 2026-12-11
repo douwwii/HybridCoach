@@ -7,6 +7,7 @@ import fr.hybridcoach.*
 import fr.hybridcoach.backup.*
 import fr.hybridcoach.data.*
 import fr.hybridcoach.coach.*
+import java.net.UnknownHostException
 import java.time.LocalDate
 import fr.hybridcoach.domain.*
 import fr.hybridcoach.garmin.*
@@ -305,6 +306,8 @@ class CoachViewModel(application: Application) : AndroidViewModel(application) {
                 resetCoachConversation()
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: UnknownHostException) {
+                error.value = "HybridCoach n’a pas pu joindre OpenAI. Vérifiez l’accès réseau de l’application."
             } catch (_: Exception) {
                 error.value = "Connexion ChatGPT interrompue. Vérifiez le compte, le forfait et l’autorisation dans le navigateur."
             } finally {
