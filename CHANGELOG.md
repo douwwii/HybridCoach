@@ -1,5 +1,10 @@
 # Historique des versions
 
+## 1.8.4
+
+- Retour de l’autorisation ChatGPT pendant que le navigateur est au premier plan.
+- Message précis et accès aux réglages d’utilisation lorsqu’OpenAI signale une limite.
+
 ## 1.8.3
 
 - Correction de l’envoi de messages au coach après la connexion à ChatGPT.

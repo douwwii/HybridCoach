@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,11 +30,30 @@ class ChatGptCallbackTest {
         checkBrowserCallback(openIdleConnection = true)
     }
 
+    @Test
+    fun finishesTheCallbackWhenOpeningTheBrowserFails() = runBlocking {
+        val signIn = ChatGptSignIn(ApplicationProvider.getApplicationContext<Context>())
+        val finished = CompletableDeferred<Unit>()
+        val launchFailure = IllegalStateException("Navigateur indisponible")
+
+        val result = runCatching {
+            signIn.signIn(onCallbackFinished = { finished.complete(Unit) }) { throw launchFailure }
+        }
+
+        val error = result.exceptionOrNull()
+        assertTrue(error is IllegalStateException)
+        assertEquals(launchFailure.message, error?.message)
+        assertTrue(finished.isCompleted)
+    }
+
     private fun checkBrowserCallback(openIdleConnection: Boolean) = runBlocking {
         val authorize = CompletableDeferred<Uri>()
+        val finished = CompletableDeferred<Unit>()
         val signIn = ChatGptSignIn(ApplicationProvider.getApplicationContext<Context>())
         val login = async(Dispatchers.IO) {
-            runCatching { signIn.signIn { authorize.complete(it) } }
+            runCatching {
+                signIn.signIn(onCallbackFinished = { finished.complete(Unit) }) { authorize.complete(it) }
+            }
         }
         val url = authorize.await()
         val callback = Uri.parse(requireNotNull(url.getQueryParameter("redirect_uri")))
@@ -57,5 +77,6 @@ class ChatGptCallbackTest {
         assertEquals("HTTP/1.1 200 OK", status)
         assertFalse(body.isBlank())
         assertEquals("Connexion ChatGPT refusée ou annulée.", login.await().exceptionOrNull()?.message)
+        assertTrue(finished.isCompleted)
     }
 }

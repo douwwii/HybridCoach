@@ -25,6 +25,8 @@ internal fun CoachDialogue(vm: CoachViewModel, useMemory: Boolean, openCalendar:
     val connecting by vm.coachConnecting.collectAsStateWithLifecycle()
     val connection by vm.coachConnection.collectAsStateWithLifecycle()
     val generating by vm.coachGenerating.collectAsStateWithLifecycle()
+    val coachError by vm.error.collectAsStateWithLifecycle()
+    val chatGptLimitReached = account != null && coachError == chatGptUsageLimitMessage
     val memories by vm.preferences.coachMemories.collectAsStateWithLifecycle(initialValue = emptyList())
     val state by vm.state.collectAsStateWithLifecycle()
     val messages by vm.coachMessages.collectAsStateWithLifecycle()
@@ -98,13 +100,20 @@ internal fun CoachDialogue(vm: CoachViewModel, useMemory: Boolean, openCalendar:
             minLines = 2,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !generating && question.isNotBlank(), onClick = {
+            Button(enabled = !generating && !chatGptLimitReached && question.isNotBlank(), onClick = {
                 vm.sendToCoach(question, useMemory)
             }) { Text(if (generating) "Génération…" else "Envoyer") }
             TextButton(enabled = !generating, onClick = {
                 vm.resetCoachConversation()
                 question = ""
             }) { Text("Nouvelle discussion") }
+        }
+        if (chatGptLimitReached) {
+            TextButton(onClick = {
+                val usage = android.net.Uri.parse("https://chatgpt.com/settings/usage")
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, usage))
+                vm.error.compareAndSet(chatGptUsageLimitMessage, null)
+            }) { Text("Voir l’utilisation dans ChatGPT") }
         }
         if (generating) LinearProgressIndicator(Modifier.fillMaxWidth())
         suggestion?.takeIf { useMemory }?.let { change ->

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.withResumed
+import java.io.BufferedReader
 import java.io.IOException
 import java.math.BigInteger
 import java.net.InetAddress
@@ -30,10 +31,14 @@ private const val issuer = "https://auth.openai.com"
 private const val resource = "https://api.openai.com/v1"
 private const val planScope = "chatgpt.tokens.use.direct"
 private const val callbackPath = "/auth/callback"
+private const val usageLimitCode = "subscription_sharing_usage_limit_exceeded"
+internal const val chatGptUsageLimitMessage =
+    "Limite d’utilisation de ChatGPT atteinte. Consultez votre utilisation avant de réessayer."
 private val encoder = Base64.getUrlEncoder().withoutPadding()
 private val decoder = Base64.getUrlDecoder()
 private fun randomProof() = ByteArray(32).also(SecureRandom()::nextBytes).let(encoder::encodeToString)
 private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+private fun JsonObject.errorCode() = (get("error") as? JsonObject)?.string("code") ?: string("code")
 private fun hashed(text: String) = MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray())
 
 internal fun selectChatGptModel(catalog: JsonObject): String {
@@ -45,6 +50,32 @@ internal fun selectChatGptModel(catalog: JsonObject): String {
         ?: slugs.firstOrNull { it.contains("sol") }
         ?: slugs.firstOrNull { it.startsWith("gpt-") && !it.contains("audio") && !it.contains("image") }
     return requireNotNull(selected) { "Aucun modèle ChatGPT compatible disponible." }
+}
+
+internal fun readChatGptResponse(reader: BufferedReader): String {
+    val result = StringBuilder()
+    var complete = false
+    for (line in reader.lineSequence()) {
+        if (!line.startsWith("data: ")) continue
+        val data = line.removePrefix("data: ")
+        if (data == "[DONE]") break
+        val event = coachProtocol.parseToJsonElement(data).jsonObject
+        when (event.string("type")) {
+            "response.output_text.delta" -> {
+                result.append(event.string("delta").orEmpty())
+                require(result.length <= 350_000)
+            }
+            "response.completed" -> { complete = true; break }
+            "response.failed", "response.incomplete", "error" -> {
+                val code = (event["response"] as? JsonObject)?.errorCode() ?: event.errorCode()
+                val message = if (code == usageLimitCode) chatGptUsageLimitMessage
+                    else "La réponse de ChatGPT a été interrompue. Réessayez."
+                throw IllegalArgumentException(message)
+            }
+        }
+    }
+    require(complete) { "La réponse ChatGPT est incomplète." }
+    return result.toString().trim().removePrefix("```json").removeSuffix("```").trim()
 }
 
 internal class ChatGptAccount(
@@ -61,7 +92,10 @@ internal class ChatGptSignIn(context: Context) {
         context.assets.open("coach_prompt.txt").bufferedReader().use { it.readText() }
     }
 
-    suspend fun signIn(open: suspend (Uri) -> Unit): ChatGptAccount = withContext(Dispatchers.IO) {
+    suspend fun signIn(
+        onCallbackFinished: () -> Unit = {},
+        open: suspend (Uri) -> Unit,
+    ): ChatGptAccount = withContext(Dispatchers.IO) {
         val storedClient = registrations.getString("client", null)
         val host = registrations.getString("host", null) ?: "urn:uuid:${fr.hybridcoach.domain.newId()}".also {
             registrations.edit().putString("host", it).apply()
@@ -81,8 +115,12 @@ internal class ChatGptSignIn(context: Context) {
                 "resource" to resource, "state" to state, "nonce" to nonce,
                 "code_challenge_method" to "S256", "code_challenge" to encoder.encodeToString(hashed(verifier)),
             ).forEach { (key, value) -> authorize.appendQueryParameter(key, value) }
-            open(authorize.build())
-            callback to waitForCallback(listener, origin, state)
+            try {
+                open(authorize.build())
+                callback to waitForCallback(listener, origin, state)
+            } finally {
+                onCallbackFinished()
+            }
         }
         val code = requireNotNull(result.getQueryParameter("code")) { "Connexion ChatGPT refusée ou annulée." }
         val client = storedClient ?: requireNotNull(result.getQueryParameter("client_id")) { "Inscription ChatGPT indisponible." }
@@ -216,27 +254,8 @@ internal class ChatGptSignIn(context: Context) {
                     }
                 }))
             }
-            val text = request("$resource/responses", token = account.token, body = body.toString()) { reader ->
-                val result = StringBuilder()
-                var complete = false
-                for (line in reader.lineSequence()) {
-                    if (!line.startsWith("data: ")) continue
-                    val data = line.removePrefix("data: ")
-                    if (data == "[DONE]") break
-                    val event = coachProtocol.parseToJsonElement(data).jsonObject
-                    when (event.string("type")) {
-                        "response.output_text.delta" -> {
-                            result.append(event.string("delta").orEmpty())
-                            require(result.length <= 350_000)
-                        }
-                        "response.completed" -> { complete = true; break }
-                        "response.failed", "response.incomplete", "error" ->
-                            throw IllegalArgumentException("La réponse ChatGPT a été interrompue. Vérifiez le quota ou réduisez la période.")
-                    }
-                }
-                require(complete) { "La réponse ChatGPT est incomplète." }
-                result.toString().trim().removePrefix("```json").removeSuffix("```").trim()
-            }
+            val text = request("$resource/responses", token = account.token, body = body.toString(),
+                read = ::readChatGptResponse)
             coachProtocol.decodeFromString<CoachReply>(text).also { require(it.answer.length in 1..16000) }
         }
 
@@ -308,6 +327,12 @@ internal class ChatGptSignIn(context: Context) {
                 connection.outputStream.use { it.write(body.encodeToByteArray()) }
             }
             val status = connection.responseCode
+            if (status == 429) {
+                val code = runCatching {
+                    connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use(::readObject)?.errorCode()
+                }.getOrNull()
+                require(code != usageLimitCode) { chatGptUsageLimitMessage }
+            }
             require(status in 200..299) {
                 when (status) {
                     401, 403 -> "Compte ChatGPT non autorisé. Vérifiez l’éligibilité ou reconnectez le compte."

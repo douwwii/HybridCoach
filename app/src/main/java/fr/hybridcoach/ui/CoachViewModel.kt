@@ -301,7 +301,16 @@ class CoachViewModel(application: Application) : AndroidViewModel(application) {
         if (!coachConnecting.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
-                chatGptAccount.value = chatGptSignIn.signIn { uri -> withContext(Dispatchers.Main) { open(uri) } }
+                val app = getApplication<Application>()
+                chatGptAccount.value = chatGptSignIn.signIn(
+                    onCallbackFinished = { ChatGptCallbackService.stop(app) },
+                ) { uri ->
+                    withContext(Dispatchers.Main) {
+                        ChatGptCallbackService.start(app)
+                        open(uri)
+                    }
+                }
+                error.compareAndSet(chatGptUsageLimitMessage, null)
                 coachConnection.value = null
                 resetCoachConversation()
             } catch (e: CancellationException) {
