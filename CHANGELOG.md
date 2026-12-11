@@ -1,5 +1,9 @@
 # Historique des versions
 
+## 1.8.3
+
+- Correction de l’envoi de messages au coach après la connexion à ChatGPT.
+
 ## 1.8.2
 
 - Correction de la connexion à ChatGPT sur les téléphones qui limitent l’accès réseau en arrière-plan.

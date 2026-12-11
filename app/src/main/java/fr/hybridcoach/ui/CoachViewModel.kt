@@ -407,7 +407,8 @@ class CoachViewModel(application: Application) : AndroidViewModel(application) {
                     "Le fournisseur a renvoyé un format inattendu. Réessayez."
                 } else e.message ?: "Réponse du coach invalide."
             } catch (_: Exception) {
-                error.value = "La passerelle est inaccessible. Vérifiez la connexion et réessayez."
+                error.value = if (account != null) "La demande à ChatGPT n’a pas abouti. Réessayez."
+                else "La passerelle est inaccessible. Vérifiez la connexion et réessayez."
             } finally {
                 coachGenerating.value = false
             }

@@ -36,6 +36,17 @@ private fun randomProof() = ByteArray(32).also(SecureRandom()::nextBytes).let(en
 private fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 private fun hashed(text: String) = MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray())
 
+internal fun selectChatGptModel(catalog: JsonObject): String {
+    val slugs = catalog["models"]?.jsonArray?.mapNotNull { item ->
+        val model = item.jsonObject
+        model.string("slug")?.takeIf { model.string("visibility") == "list" }
+    } ?: catalog["data"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject.string("id") }
+    val selected = slugs.firstOrNull { it == "gpt-6.2-sol" }
+        ?: slugs.firstOrNull { it.contains("sol") }
+        ?: slugs.firstOrNull { it.startsWith("gpt-") && !it.contains("audio") && !it.contains("image") }
+    return requireNotNull(selected) { "Aucun modèle ChatGPT compatible disponible." }
+}
+
 internal class ChatGptAccount(
     val clientId: String,
     val label: String,
@@ -191,12 +202,8 @@ internal class ChatGptSignIn(context: Context) {
                 account.refresh = tokens.string("refresh_token") ?: refresh
                 account.expiry = expires(tokens)
             }
-            val models = request("$resource/models", token = account.token, read = ::readObject)
-            val ids = models["data"]?.jsonArray.orEmpty().mapNotNull { it.jsonObject.string("id") }
-            val model = ids.firstOrNull { it == "gpt-6.2-sol" }
-                ?: ids.firstOrNull { it.contains("sol") }
-                ?: ids.firstOrNull { it.startsWith("gpt-") && !it.contains("audio") && !it.contains("image") }
-                ?: error("Aucun modèle ChatGPT compatible disponible.")
+            val catalog = request("$resource/models", token = account.token, read = ::readObject)
+            val model = selectChatGptModel(catalog)
             val body = buildJsonObject {
                 put("model", model)
                 put("stream", true)
